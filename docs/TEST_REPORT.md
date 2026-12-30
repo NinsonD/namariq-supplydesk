@@ -35,4 +35,9 @@ Laravel 12.78, Inertia Laravel 2.0 / React adapter 2.3, React 19.3, TypeScript 6
 - Have HR review classification, catalogue naming and operational permissions with company data. Formal screen-reader testing and production volume/load testing were not performed.
 - Reports and request exports have bounded result sizes for shared hosting. Narrow filters if the UI reports a limit.
 
-Nothing was deployed or pushed remotely. See [cPanel deployment](CPANEL_DEPLOYMENT.md), [business rules](BUSINESS_RULES.md) and [database schema](DATABASE_SCHEMA.md).
+### Request UI and catalogue update
+
+- The updated SQLite suite passed 16 tests and 214 assertions, including the six-character reset boundary and seeded catalogue images. The MariaDB result above is from the initial release candidate, not a rerun of the updated suite.
+- The updated browser smoke test used a separate SQLite database and synthetic accounts. Chrome verified draft editing, direct submission, inline HR approval, successive dispatches, discrepancy resolution and mobile request screens. See the [request form](screenshots/request-form.png) and [HR approval screen](screenshots/request-approval.png).
+
+These results do not represent a production deployment. See [cPanel deployment](CPANEL_DEPLOYMENT.md), [business rules](BUSINESS_RULES.md) and [database schema](DATABASE_SCHEMA.md).

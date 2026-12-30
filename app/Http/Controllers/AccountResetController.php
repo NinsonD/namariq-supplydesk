@@ -28,7 +28,7 @@ class AccountResetController extends Controller
         $credentials = $request->validate([
             'email' => ['required', 'email', 'max:255'],
             'token' => ['required', 'string', 'max:128'],
-            'password' => ['required', 'confirmed', 'string', 'max:72', PasswordRule::min(12)],
+            'password' => ['required', 'confirmed', 'string', 'max:72', PasswordRule::min(6)],
         ]);
         $credentials['email'] = strtolower($credentials['email']);
 

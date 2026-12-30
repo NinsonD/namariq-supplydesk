@@ -25,13 +25,13 @@ Artisan::command('supplydesk:user {email} {--name=} {--role=SUPER_ADMIN} {--bran
         return 1;
     }
 
-    $password = $this->secret('Password (12 characters minimum)');
+    $password = $this->secret('Password (6 characters minimum)');
     $confirmation = $this->secret('Confirm password');
     $validator = Validator::make(compact('name', 'email', 'role', 'password') + ['password_confirmation' => $confirmation], [
         'name' => 'required|string|max:255',
         'email' => 'required|email|max:255|unique:users',
         'role' => 'required|in:SUPER_ADMIN,HR_ADMIN,BRANCH_USER',
-        'password' => ['required', 'confirmed', 'max:72', Password::min(12)],
+        'password' => ['required', 'confirmed', 'max:72', Password::min(6)],
     ]);
     if ($validator->fails()) {
         $this->error($validator->errors()->first());

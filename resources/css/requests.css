@@ -1,0 +1,114 @@
+.request-stack {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+}
+
+.request-branch,
+.request-empty-items,
+.request-material-message {
+    color: var(--muted);
+}
+
+.request-filter-row,
+.request-material-picker {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: end;
+}
+
+.request-filter-row {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+}
+
+.request-list-filters {
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--line);
+}
+
+.request-more-filters,
+.request-optional {
+    margin-top: 10px;
+}
+
+.request-more-filters > summary,
+.request-optional > summary,
+.request-custom > summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: fit-content;
+    min-height: 32px;
+    color: var(--brand);
+    font-weight: 650;
+}
+
+.request-more-filters > .form-grid,
+.request-optional > .form-grid {
+    margin: 6px 0 12px;
+}
+
+.request-custom > summary {
+    margin: 8px 17px;
+}
+
+.request-more-filters > summary::after,
+.request-optional > summary::after,
+.request-custom > summary::after {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin: 0 2px 3px 4px;
+    border-right: 1px solid;
+    border-bottom: 1px solid;
+    content: "";
+    transform: rotate(45deg);
+}
+
+.request-more-filters[open] > summary::after,
+.request-optional[open] > summary::after,
+.request-custom[open] > summary::after {
+    margin-bottom: -3px;
+    transform: rotate(225deg);
+}
+
+.request-material-message {
+    padding: 0 17px 12px;
+}
+
+.request-material-message:empty {
+    padding: 0;
+}
+
+.request-items-table .quantity {
+    min-width: 66px;
+}
+
+.request-item-note {
+    display: block;
+}
+
+.request-item-remarks {
+    min-width: 145px;
+}
+
+.request-filter-row .action-row,
+.request-form-actions {
+    flex-wrap: wrap;
+}
+
+.request-form-actions {
+    justify-content: flex-end;
+}
+
+@media (max-width: 720px) {
+    .request-material-picker {
+        grid-template-columns: minmax(0, 1fr);
+        justify-items: start;
+    }
+
+    .request-material-picker > label {
+        width: 100%;
+    }
+}

@@ -81,5 +81,7 @@ class DevelopmentSeeder extends Seeder
                 ]);
             }
         }
+
+        $this->call(CatalogueImageSeeder::class);
     }
 }

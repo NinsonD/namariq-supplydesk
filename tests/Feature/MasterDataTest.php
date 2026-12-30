@@ -7,6 +7,7 @@ use App\Models\Branch;
 use App\Models\Category;
 use App\Models\Material;
 use App\Models\User;
+use Database\Seeders\CatalogueImageSeeder;
 use Database\Seeders\DevelopmentSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\DatabaseNotification;
@@ -14,6 +15,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -39,6 +41,7 @@ class MasterDataTest extends TestCase
 
     public function test_materials_are_not_requestable_when_category_is_inactive(): void
     {
+        Storage::fake('local');
         $this->seed(DevelopmentSeeder::class);
         $staff = User::factory()->create(['role' => 'HR_ADMIN']);
         $category = Category::where('name', 'Stationery')->sole();
@@ -51,6 +54,25 @@ class MasterDataTest extends TestCase
 
         $this->assertFalse(Material::requestable()->whereKey($material)->exists());
         $this->assertModelExists($material);
+    }
+
+    public function test_seeded_materials_have_distinct_images_without_replacing_custom_uploads(): void
+    {
+        $disk = Storage::fake('local');
+        $this->seed(DevelopmentSeeder::class);
+
+        $paths = Material::pluck('image_path');
+        $this->assertCount(24, $paths->filter()->unique());
+        $disk->assertExists($paths->all());
+
+        $pen = Material::where('code', 'PEN-BLU')->sole();
+        $branch = Branch::where('code', 'SHJ')->sole();
+        $account = User::factory()->create(['role' => 'BRANCH_USER', 'branch_id' => $branch->id]);
+        $this->actingAs($account)->get($pen->image_url)->assertOk()->assertHeader('Content-Type', 'image/webp');
+
+        $pen->update(['image_path' => 'materials/custom.webp']);
+        $this->seed(CatalogueImageSeeder::class);
+        $this->assertSame('materials/custom.webp', $pen->refresh()->image_path);
     }
 
     public function test_account_reset_is_administrator_issued_and_single_use(): void
@@ -70,10 +92,13 @@ class MasterDataTest extends TestCase
         $this->assertStringContainsString('/reset-password/'.$token, $message->getHtmlBody());
         $this->assertStringContainsString('used only once', $message->getTextBody());
         $credentials = [
-            'email' => $account->email, 'token' => $token, 'password' => 'a-new-strong-password',
-            'password_confirmation' => 'a-new-strong-password',
+            'email' => $account->email, 'token' => $token, 'password' => 'new123',
+            'password_confirmation' => 'new123',
         ];
         $this->post('/logout');
+        $this->post('/reset-password', array_replace($credentials, [
+            'password' => 'new12', 'password_confirmation' => 'new12',
+        ]))->assertSessionHasErrors('password');
         $this->post('/reset-password', $credentials)->assertSessionHasNoErrors()->assertRedirect('/login');
         $this->assertTrue(Hash::check($credentials['password'], $account->refresh()->password));
         $this->post('/reset-password', $credentials)->assertSessionHasErrors('email');

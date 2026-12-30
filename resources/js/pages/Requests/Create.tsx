@@ -1,64 +1,188 @@
-import { Link, useForm } from '@inertiajs/react';
-import { ArrowLeft, Package, Plus, Trash2 } from 'lucide-react';
-import { useRef, useState } from 'react';
-import { Button, Empty, Errors, label, Layout, Panel, type Option } from '../../components/common';
+import '../../../css/requests.css';
+import { Link, useForm, usePage } from '@inertiajs/react';
+import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { Button, Errors, label, Layout, Panel, type Option, type Shared } from '../../components/common';
 
-type Material = Option & { code: string; category_id: number; description?: string; unit: string; image_url?: string | null; max_quantity?: number | null };
+type Material = Option & { code: string; category_id: number; description?: string; unit: string; max_quantity?: number | null };
 type Line = { material_id: number | null; material_name: string; unit: string; quantity: number };
 type Draft = { id: number; requested_by: string; priority: string; remarks?: string | null; items: (Omit<Line, 'quantity'> & { requested_quantity: number })[] };
 type Props = { materials: Material[]; categories: Option[]; draft?: Draft; priorities: string[] };
 
 export default function Create({ materials, categories, draft, priorities }: Props) {
-    const selected = !draft ? materials.find((material) => String(material.id) === new URLSearchParams(window.location.search).get('material_id')) : undefined;
+    const { url, props: { auth } } = usePage<Shared>();
+    const materialId = new URL(url, 'https://supplydesk.local').searchParams.get('material_id');
+    const selected = draft ? undefined : materials.find((material) => String(material.id) === materialId);
+    const [submissionKey] = useState(() => draft ? '' : crypto.randomUUID?.() ?? fallbackUuid());
+    const initialItems: Line[] = draft?.items.map(({ requested_quantity, ...item }) => ({ ...item, quantity: requested_quantity }))
+        ?? (selected ? [lineFor(selected)] : []);
     const form = useForm({
-        requested_by: draft?.requested_by ?? '', priority: draft?.priority ?? priorities[0] ?? 'NORMAL', remarks: draft?.remarks ?? '',
-        items: draft?.items.map((item) => ({ material_id: item.material_id, material_name: item.material_name, unit: item.unit, quantity: item.requested_quantity })) ?? (selected ? [{ material_id: selected.id, material_name: selected.name, unit: selected.unit, quantity: 1 }] : [] as Line[]),
-        submission_key: crypto.randomUUID?.() ?? fallbackUuid(), submit: false,
+        requested_by: draft?.requested_by ?? '',
+        priority: draft?.priority ?? priorities[0] ?? 'NORMAL',
+        remarks: draft?.remarks ?? '',
+        items: initialItems,
     });
     const [search, setSearch] = useState('');
-    const [category, setCategory] = useState('');
-    const [quantities, setQuantities] = useState<Record<number, number>>({});
-    const [cartMessage, setCartMessage] = useState(selected ? `${selected.name} added to the request.` : '');
-    const [custom, setCustom] = useState({ material_name: '', unit: 'Piece', quantity: 1 });
-    const dialog = useRef<HTMLDialogElement>(null);
-    const filtered = materials.filter((material) => (!category || String(material.category_id) === category) && `${material.name} ${material.code} ${material.description ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()));
+    const [catalogueChoice, setCatalogueChoice] = useState('');
+    const [message, setMessage] = useState('');
+    const [validation, setValidation] = useState('');
+    const [custom, setCustom] = useState({ material_name: '', unit: 'Piece' });
+    const filtered = materials.filter((material) =>
+        `${material.name} ${material.code} ${material.description ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()),
+    );
+    const choice = filtered.find((material) => String(material.id) === catalogueChoice);
+    const maxQuantity = (id: number | null) => materials.find((material) => material.id === id)?.max_quantity ?? 1000000;
+
     const add = (material: Material) => {
-        const index = form.data.items.findIndex((item) => item.material_id === material.id);
-        const quantity = quantities[material.id] ?? 1;
-        if (!Number.isInteger(quantity) || quantity < 1 || (form.data.items[index]?.quantity ?? 0) + quantity > (material.max_quantity ?? 999999)) {
-            setCartMessage(`Enter a valid quantity for ${material.name}${material.max_quantity ? ` (limit ${material.max_quantity} per request)` : ''}.`);
+        const existing = form.data.items.find((item) => item.material_id === material.id);
+        if (existing) {
+            setMessage(`${material.name} is already listed. Change its quantity in the table.`);
             return;
         }
-        const next = { material_id: material.id, material_name: material.name, unit: material.unit, quantity: (form.data.items[index]?.quantity ?? 0) + quantity };
-        form.setData('items', index === -1 ? [...form.data.items, next] : form.data.items.map((entry, itemIndex) => itemIndex === index ? next : entry));
-        setCartMessage(`${material.name} added to the request.`);
+        if (!addLine(lineFor(material))) return;
+        setSearch('');
+        setCatalogueChoice('');
     };
-    const save = (submit: boolean) => {
-        form.transform(({ submission_key, ...data }) => ({ ...data, ...(!draft && { submission_key }), submit, items: data.items.map((item) => item.material_id ? { material_id: item.material_id, quantity: item.quantity } : { material_name: item.material_name, unit: item.unit, quantity: item.quantity }) }));
-        const options = { preserveScroll: true, onError: () => dialog.current?.close() };
+
+    const addLine = (line: Line) => {
+        if (form.data.items.length >= 100) {
+            setValidation('A request can contain up to 100 material rows.');
+            return false;
+        }
+        form.setData('items', [...form.data.items, line]);
+        setValidation('');
+        setMessage(`${line.material_name} added.`);
+        return true;
+    };
+
+    const save = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        const submit = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'submit';
+        if (submit && !form.data.items.length) {
+            setValidation('Add at least one material before submitting.');
+            return;
+        }
+        setValidation('');
+        form.transform((data) => ({
+            ...data,
+            ...(!draft && { submission_key: submissionKey }),
+            submit,
+            items: data.items.map(({ material_id, quantity, material_name, unit }) => material_id
+                ? { material_id, quantity }
+                : { material_name, unit, quantity }),
+        }));
+        const options = { preserveScroll: true };
         if (draft) form.put(`/requests/${draft.id}`, options);
         else form.post('/requests', options);
     };
-    return <Layout title={draft ? 'Edit draft' : 'New request'} subtitle="Select materials and send your request to Sharjah Head Office." action={<Link className="button button-secondary" href={draft ? `/requests/${draft.id}` : '/requests'}><ArrowLeft size={16} /> Back to requests</Link>}>
-        <Errors errors={form.errors} />
-        <div className="content-columns request-builder"><Panel title="Material catalogue">
-            <div className="toolbar"><label>Search materials<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name or material code" /></label><label>Category<select value={category} onChange={(event) => setCategory(event.target.value)}><option value="">All categories</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>
-            {filtered.length ? <div className="card-grid">{filtered.map((material) => <article className="material-card" key={material.id}>{material.image_url ? <img className="material-image" src={material.image_url} alt="" /> : <div className="material-placeholder"><Package size={22} /></div>}<small>{material.code} · {material.unit}{material.max_quantity ? ` · Limit ${material.max_quantity}` : ''}</small><h3>{material.name}</h3>{material.description && <p>{material.description}</p>}<div className="action-row"><input className="quantity" type="number" min={1} max={material.max_quantity ?? undefined} aria-label={`Quantity for ${material.name}`} value={quantities[material.id] ?? 1} onChange={(event) => setQuantities({ ...quantities, [material.id]: event.target.valueAsNumber || 0 })} /><Button secondary onClick={() => add(material)}><Plus size={15} /> Add</Button></div></article>)}</div> : <Empty title="No matching materials">Try another search or category.</Empty>}
-            <details className="flow-form"><summary>Request a custom material</summary><form className="form-grid" onSubmit={(event) => { event.preventDefault(); form.setData('items', [...form.data.items, { material_id: null, ...custom }]); setCartMessage(`${custom.material_name} added to the request.`); setCustom({ material_name: '', unit: 'Piece', quantity: 1 }); }}>
-                <label>Material name<input value={custom.material_name} onChange={(event) => setCustom({ ...custom, material_name: event.target.value })} required maxLength={180} /></label><label>Unit<input value={custom.unit} onChange={(event) => setCustom({ ...custom, unit: event.target.value })} required maxLength={40} /></label><label>Quantity<input type="number" min={1} value={custom.quantity} onChange={(event) => setCustom({ ...custom, quantity: event.target.valueAsNumber || 0 })} required /></label><div><Button secondary>Add custom item</Button></div>
-            </form></details>
-        </Panel><Panel title={`Request cart (${form.data.items.length})`}>
-            {cartMessage && <div className="panel-body" role="status">{cartMessage}</div>}
-            {form.data.items.length ? <ul className="cart-list">{form.data.items.map((item, index) => <li key={`${item.material_id}-${index}`}><div><strong>{item.material_name}</strong><br /><small>{item.unit}</small></div><input className="quantity" type="number" min={1} max={materials.find((material) => material.id === item.material_id)?.max_quantity ?? undefined} aria-label={`Request quantity for ${item.material_name}`} value={item.quantity} onChange={(event) => form.setData('items', form.data.items.map((entry, itemIndex) => itemIndex === index ? { ...entry, quantity: event.target.valueAsNumber || 0 } : entry))} /><button type="button" className="icon-button" aria-label={`Remove ${item.material_name}`} onClick={() => form.setData('items', form.data.items.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={16} /></button></li>)}</ul> : <Empty title="No materials selected">Add a catalogue or custom item.</Empty>}
-            <form className="panel-body form-stack" onSubmit={(event) => { event.preventDefault(); if (form.data.items.length && form.data.items.every((item) => Number.isInteger(item.quantity) && item.quantity > 0)) dialog.current?.showModal(); else setCartMessage('Add at least one material with a quantity of 1 or more.'); }}>
-                <label>Requested by<input autoComplete="name" required value={form.data.requested_by} onChange={(event) => form.setData('requested_by', event.target.value)} maxLength={150} /><small>Enter your name; branch accounts are shared.</small></label>
-                <label>Priority<select value={form.data.priority} onChange={(event) => form.setData('priority', event.target.value)}>{priorities.map((priority) => <option key={priority} value={priority}>{label(priority)}</option>)}</select></label>
-                <label>Additional remarks<textarea value={form.data.remarks} onChange={(event) => form.setData('remarks', event.target.value)} maxLength={2000} /></label>
-                <div className="action-row"><Button secondary type="button" disabled={form.processing} onClick={() => save(false)}>Save draft</Button><Button disabled={form.processing}>Review request</Button></div>
+
+    const updateQuantity = (index: number, quantity: number) => {
+        form.setData('items', form.data.items.map((item, position) => position === index ? { ...item, quantity } : item));
+    };
+
+    return (
+        <Layout title={draft ? 'Edit draft' : 'New request'} action={
+            <Link className="button button-secondary" href={draft ? `/requests/${draft.id}` : '/requests'}>
+                <ArrowLeft size={16} /> {draft ? 'Back to draft' : 'My requests'}
+            </Link>
+        }>
+            <Errors errors={{ ...form.errors, materials: validation }} />
+            <form id="material-request-form" className="request-stack" onSubmit={save}>
+                <Panel title="Request details" action={auth.user?.branch && <span className="request-branch">{auth.user.branch.name}</span>}>
+                    <div className="panel-body form-stack">
+                        <div className="form-grid">
+                            <label>Requested by
+                                <input autoComplete="name" required maxLength={120} value={form.data.requested_by} onChange={(event) => form.setData('requested_by', event.target.value)} />
+                            </label>
+                            <label>Priority
+                                <select value={form.data.priority} onChange={(event) => form.setData('priority', event.target.value)}>
+                                    {priorities.map((priority) => <option key={priority} value={priority}>{label(priority)}</option>)}
+                                </select>
+                            </label>
+                        </div>
+                        <label>Remarks <small>Optional</small>
+                            <textarea rows={2} maxLength={4000} value={form.data.remarks} onChange={(event) => form.setData('remarks', event.target.value)} />
+                        </label>
+                    </div>
+                </Panel>
+                <Panel title="Materials">
+                    <div className="panel-body request-material-picker">
+                        <label>Search materials
+                            <input type="search" value={search} onChange={(event) => {
+                                setSearch(event.target.value);
+                                setCatalogueChoice('');
+                            }} placeholder="Name or code" onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                    event.preventDefault();
+                                    const material = choice ?? (filtered.length === 1 ? filtered[0] : undefined);
+                                    if (material) add(material);
+                                }
+                            }} />
+                        </label>
+                        <label>Catalogue material
+                            <select value={catalogueChoice} onChange={(event) => setCatalogueChoice(event.target.value)}>
+                                <option value="">{filtered.length ? 'Select a material' : 'No matching materials'}</option>
+                                {categories.map((category) => {
+                                    const options = filtered.filter((material) => material.category_id === category.id);
+                                    return options.length > 0 && <optgroup key={category.id} label={category.name}>
+                                        {options.map((material) => <option value={material.id} key={material.id}>{material.name} ({material.code})</option>)}
+                                    </optgroup>;
+                                })}
+                            </select>
+                        </label>
+                        <Button type="button" secondary disabled={!choice || form.processing} onClick={() => choice && add(choice)}>
+                            <Plus size={16} /> Add material
+                        </Button>
+                    </div>
+                    <p className="request-material-message" role="status">{message}</p>
+                    {form.data.items.length ? (
+                        <div className="table-wrap"><table className="request-items-table">
+                            <thead><tr><th scope="col">Material</th><th scope="col">Unit</th><th scope="col">Quantity</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+                            <tbody>{form.data.items.map((item, index) => (
+                                <tr key={item.material_id ?? `custom-${index}`}>
+                                    <td><strong>{item.material_name}</strong>{!item.material_id && <small className="request-item-note">Custom</small>}</td>
+                                    <td>{item.unit}</td>
+                                    <td><input className="quantity" type="number" min={1} max={maxQuantity(item.material_id)} step={1} required aria-label={`Request quantity for ${item.material_name}`} value={item.quantity || ''} onChange={(event) => updateQuantity(index, event.target.valueAsNumber || 0)} /></td>
+                                    <td><button className="icon-button" type="button" aria-label={`Remove ${item.material_name}`} onClick={() => {
+                                        form.setData('items', form.data.items.filter((_, position) => position !== index));
+                                        setMessage(`${item.material_name} removed.`);
+                                    }}><Trash2 size={16} /></button></td>
+                                </tr>
+                            ))}</tbody>
+                        </table></div>
+                    ) : <p className="panel-body request-empty-items">No materials added yet.</p>}
+                </Panel>
             </form>
-        </Panel></div>
-        <dialog ref={dialog} className="dialog"><div className="panel-heading"><h2>Review request</h2></div><div className="panel-body form-stack"><p>{form.data.requested_by} · {label(form.data.priority)} priority</p><ul className="ranking">{form.data.items.map((item, index) => <li key={index}><span>{item.material_name}</span><strong>{item.quantity} {item.unit}</strong></li>)}</ul>{form.data.remarks && <p>{form.data.remarks}</p>}<div className="action-row"><Button secondary type="button" onClick={() => dialog.current?.close()}>Back to request</Button><Button type="button" disabled={form.processing} onClick={() => save(true)}>Submit request</Button></div></div></dialog>
-    </Layout>;
+            <details className="panel request-custom">
+                <summary>Add a custom material</summary>
+                <form className="panel-body request-material-picker" onSubmit={(event) => {
+                    event.preventDefault();
+                    const material_name = custom.material_name.trim();
+                    const unit = custom.unit.trim();
+                    if (!material_name || !unit) {
+                        setValidation('Enter a material name and unit.');
+                        return;
+                    }
+                    if (addLine({ material_id: null, material_name, unit, quantity: 1 })) {
+                        setCustom({ material_name: '', unit: 'Piece' });
+                        event.currentTarget.closest('details')?.removeAttribute('open');
+                    }
+                }}>
+                    <label>Material name<input value={custom.material_name} onChange={(event) => setCustom({ ...custom, material_name: event.target.value })} required maxLength={160} /></label>
+                    <label>Unit<input value={custom.unit} onChange={(event) => setCustom({ ...custom, unit: event.target.value })} required maxLength={60} /></label>
+                    <Button secondary disabled={form.processing}>Add custom material</Button>
+                </form>
+            </details>
+            <div className="request-form-actions action-row">
+                <Button secondary form="material-request-form" type="submit" value="draft" disabled={form.processing}>Save draft</Button>
+                <Button form="material-request-form" type="submit" value="submit" disabled={form.processing}>Submit request</Button>
+            </div>
+        </Layout>
+    );
+}
+
+function lineFor(material: Material): Line {
+    return { material_id: material.id, material_name: material.name, unit: material.unit, quantity: 1 };
 }
 
 function fallbackUuid() {

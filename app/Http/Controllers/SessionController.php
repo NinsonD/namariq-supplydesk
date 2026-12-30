@@ -52,7 +52,7 @@ class SessionController extends Controller
     {
         $data = $request->validate([
             'current_password' => ['required', 'current_password'],
-            'password' => ['required', 'confirmed', 'different:current_password', 'max:72', Password::min(12)],
+            'password' => ['required', 'confirmed', 'different:current_password', 'max:72', Password::min(6)],
         ]);
         $user = $request->user();
         DB::transaction(function () use ($request, $data, $user) {
