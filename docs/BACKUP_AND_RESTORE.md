@@ -1,0 +1,5 @@
+# Backup and restore
+
+Before each update, take a transaction-consistent database dump (for InnoDB, use the host's equivalent of `mysqldump --single-transaction`) and preserve private storage, the matching application release/assets and the original `APP_KEY`. Encrypt backups, restrict access, and keep a copy outside the webroot and hosting account. Configure retention per company policy.
+
+Restore into a separate private environment first. Import the dump into a new dedicated database, restore files with original ownership boundaries, and configure the matching release and encryption key. Keep outbound SMTP disabled until verified; queued messages in restored databases may otherwise be resent. Verify account access, a representative request timeline, attachments and exports. For rollback, use the previous compatible code or restore the matched pre-release database snapshot; understand that restoring the snapshot discards subsequently written records. Coordinate the production cutover and preserve failed-state evidence.
